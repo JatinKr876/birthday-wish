@@ -130,7 +130,7 @@ export default function ScrapbookScreen({ featuredMemory, memories, onNext }) {
         whileTap={{ scale: 0.95 }}
         className="btn-shimmer mt-12 cursor-pointer rounded-full bg-gradient-to-r from-rose-500 via-pink-500 to-rose-400 px-8 py-4 text-white font-semibold text-base sm:text-lg shadow-[0_12px_30px_-6px_rgba(244,63,94,0.5)]"
       >
-        Read Your Letter 💌
+        Watch Special Surprise Video 🎬✨
       </motion.button>
 
       {/* Full-View Lightbox Modal */}

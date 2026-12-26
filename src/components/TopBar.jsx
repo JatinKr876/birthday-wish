@@ -10,6 +10,7 @@ const STEP_LABELS = [
   'Cake Cut',
   'Make a Wish',
   'Memories',
+  'Movie',
   'Letter',
   'Finale',
 ];

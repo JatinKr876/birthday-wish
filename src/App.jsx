@@ -9,11 +9,12 @@ import QuizScreen from './components/QuizScreen';
 import CakeScreen from './components/CakeScreen';
 import WishScreen from './components/WishScreen';
 import ScrapbookScreen from './components/ScrapbookScreen';
+import VideoSurpriseScreen from './components/VideoSurpriseScreen';
 import LetterScreen from './components/LetterScreen';
 import FinaleScreen from './components/FinaleScreen';
 import { soundEngine } from './utils/soundEngine';
 
-const TOTAL_STEPS = 9;
+const TOTAL_STEPS = 10;
 
 export default function App() {
   // Vault is fetched strictly from server (/api/unlock) ONLY on/after 2 January with the right password!
@@ -39,10 +40,12 @@ export default function App() {
         return 5;
       case 'scrapbook':
         return 6;
-      case 'letter':
+      case 'video':
         return 7;
-      case 'finale':
+      case 'letter':
         return 8;
+      case 'finale':
+        return 9;
       default:
         return 0;
     }
@@ -140,6 +143,13 @@ export default function App() {
             <ScrapbookScreen
               featuredMemory={vaultData.featuredMemory}
               memories={vaultData.scrapbookMemories}
+              onNext={() => setScreen('video')}
+            />
+          )}
+
+          {screen === 'video' && (
+            <VideoSurpriseScreen
+              videoUrl={vaultData.videoUrl}
               onNext={() => setScreen('letter')}
             />
           )}

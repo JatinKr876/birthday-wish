@@ -9,6 +9,7 @@ class SoundEngine {
     this.ctx = null;
     this.isMuted = false;
     this.isPlayingMusic = false;
+    this.pausedByVideo = false;
     this.musicTimer = null;
     this.noteIndex = 0;
 
@@ -117,7 +118,7 @@ class SoundEngine {
   scheduleNextNote() {
     if (!this.isPlayingMusic) return;
     const note = this.melody[this.noteIndex % this.melody.length];
-    if (!this.isMuted) {
+    if (!this.isMuted && !this.pausedByVideo) {
       this.playTone(note.freq, note.dur * 1.15, 'sine', 0.045);
       // Soft harmonic overtone for music-box feel
       this.playTone(note.freq * 2, note.dur * 0.6, 'triangle', 0.015);
@@ -127,6 +128,14 @@ class SoundEngine {
       () => this.scheduleNextNote(),
       note.dur * 1000
     );
+  }
+
+  pauseForVideo() {
+    this.pausedByVideo = true;
+  }
+
+  resumeAfterVideo() {
+    this.pausedByVideo = false;
   }
 
   stopMusic() {
