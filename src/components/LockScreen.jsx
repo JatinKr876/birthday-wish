@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import confetti from 'canvas-confetti';
 import {
@@ -14,24 +14,16 @@ import {
   X,
 } from 'lucide-react';
 import { TeddyBear } from './CuteCharacters';
-import { ENCRYPTED_VAULT } from '../data/encryptedVault';
-import { decryptVault } from '../utils/vaultCrypto';
 import { soundEngine } from '../utils/soundEngine';
 
-// Unlocks on 2 January 2027 at 00:00:00 IST
-export const UNLOCK_AT_MS = new Date('2027-01-02T00:00:00+05:30').getTime();
-
-function getTimeRemaining(targetMs) {
-  const diff = targetMs - Date.now();
-  if (diff <= 0) {
-    return { total: 0, days: 0, hours: 0, minutes: 0, seconds: 0 };
-  }
+function splitDuration(ms) {
+  const safe = Math.max(0, ms);
   return {
-    total: diff,
-    days: Math.floor(diff / (1000 * 60 * 60 * 24)),
-    hours: Math.floor((diff / (1000 * 60 * 60)) % 24),
-    minutes: Math.floor((diff / 1000 / 60) % 60),
-    seconds: Math.floor((diff / 1000) % 60),
+    total: safe,
+    days: Math.floor(safe / (1000 * 60 * 60 * 24)),
+    hours: Math.floor((safe / (1000 * 60 * 60)) % 24),
+    minutes: Math.floor((safe / 1000 / 60) % 60),
+    seconds: Math.floor((safe / 1000) % 60),
   };
 }
 
@@ -40,16 +32,18 @@ export default function LockScreen({ onUnlock }) {
   const [showPassword, setShowPassword] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [shake, setShake] = useState(false);
+  const [isChecking, setIsChecking] = useState(false);
   const [isUnlocking, setIsUnlocking] = useState(false);
   const [showDatePopup, setShowDatePopup] = useState(false);
-  const [timeLeft, setTimeLeft] = useState(() => getTimeRemaining(UNLOCK_AT_MS));
+  const [remainingMs, setRemainingMs] = useState(0);
+  const targetLocalEndRef = useRef(0);
 
-  // Tick countdown only while the "Locked Till 2 January" popup is visible
+  // Tick server-provided remaining duration smoothly every second
   useEffect(() => {
     if (!showDatePopup) return;
-    setTimeLeft(getTimeRemaining(UNLOCK_AT_MS));
     const timer = window.setInterval(() => {
-      setTimeLeft(getTimeRemaining(UNLOCK_AT_MS));
+      const left = Math.max(0, targetLocalEndRef.current - Date.now());
+      setRemainingMs(left);
     }, 1000);
     return () => clearInterval(timer);
   }, [showDatePopup]);
@@ -61,15 +55,12 @@ export default function LockScreen({ onUnlock }) {
       const key = e.key?.toUpperCase();
       if (
         e.key === 'F12' ||
-        (e.ctrlKey && shiftKeyMatch(e, key)) ||
+        (e.ctrlKey && e.shiftKey && (key === 'I' || key === 'J' || key === 'C')) ||
         (e.ctrlKey && key === 'U')
       ) {
         e.preventDefault();
       }
     };
-    const shiftKeyMatch = (e, key) =>
-      e.shiftKey && (key === 'I' || key === 'J' || key === 'C');
-
     document.addEventListener('contextmenu', blockContextMenu);
     document.addEventListener('keydown', blockShortcuts);
     return () => {
@@ -78,9 +69,18 @@ export default function LockScreen({ onUnlock }) {
     };
   }, []);
 
-  const handleSubmit = (e) => {
+  const verifyWithServer = async (pw) => {
+    const res = await fetch('/api/unlock', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: pw }),
+    });
+    return res.json();
+  };
+
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    if (isUnlocking) return;
+    if (isChecking || isUnlocking) return;
 
     const clean = password.trim();
     if (!clean) {
@@ -90,51 +90,83 @@ export default function LockScreen({ onUnlock }) {
       return;
     }
 
-    const decrypted = decryptVault(ENCRYPTED_VAULT, clean);
-    if (!decrypted) {
+    setIsChecking(true);
+    setErrorMsg('');
+
+    try {
+      const data = await verifyWithServer(clean);
+
+      if (data.ok && data.vault) {
+        setIsUnlocking(true);
+        setPassword('');
+        soundEngine.playCelebration();
+        confetti({
+          particleCount: 90,
+          spread: 95,
+          origin: { y: 0.55 },
+          colors: ['#F472B6', '#C084FC', '#FCD34D', '#FB7185'],
+        });
+        setTimeout(() => {
+          onUnlock(data.vault);
+        }, 850);
+        return;
+      }
+
+      if (data.reason === 'date_locked') {
+        const ms = Number(data.remainingMs || 0);
+        targetLocalEndRef.current = Date.now() + ms;
+        setRemainingMs(ms);
+        soundEngine.playSparkle();
+        confetti({
+          particleCount: 45,
+          spread: 70,
+          origin: { y: 0.55 },
+          colors: ['#F472B6', '#C084FC', '#FCD34D', '#FB7185'],
+        });
+        setShowDatePopup(true);
+        return;
+      }
+
       soundEngine.playClick();
-      setErrorMsg('Oops! Galat password Didi 😂 Hint dhyan se padho!');
+      setErrorMsg(
+        data.message || 'Oops! Galat password Didi 😂 Hint dhyan se padho!'
+      );
       setShake(true);
       setTimeout(() => setShake(false), 450);
-      return;
+    } catch {
+      setErrorMsg('Network error — please try again in a second!');
+      setShake(true);
+      setTimeout(() => setShake(false), 450);
+    } finally {
+      setIsChecking(false);
     }
-
-    // Correct password entered! Now check if it is 2 January or later
-    setErrorMsg('');
-    const nowMs = Date.now();
-
-    if (nowMs < UNLOCK_AT_MS) {
-      // Correct password, but before 2 January -> show themed countdown popup!
-      // Intentionally do not store decrypted data in React state before unlock date.
-      soundEngine.playSparkle();
-      confetti({
-        particleCount: 45,
-        spread: 70,
-        origin: { y: 0.55 },
-        colors: ['#F472B6', '#C084FC', '#FCD34D', '#FB7185'],
-      });
-      setTimeLeft(getTimeRemaining(UNLOCK_AT_MS));
-      setShowDatePopup(true);
-      return;
-    }
-
-    // On or after 2 January -> open the website immediately!
-    setIsUnlocking(true);
-    setPassword('');
-    soundEngine.playCelebration();
-
-    confetti({
-      particleCount: 90,
-      spread: 95,
-      origin: { y: 0.55 },
-      colors: ['#F472B6', '#C084FC', '#FCD34D', '#FB7185'],
-    });
-
-    setTimeout(() => {
-      onUnlock(decrypted);
-    }, 850);
   };
 
+  const handlePopupButton = async () => {
+    if (remainingMs > 0) {
+      setShowDatePopup(false);
+      return;
+    }
+    // Countdown reached 0 -> verify again with server clock!
+    setIsChecking(true);
+    try {
+      const data = await verifyWithServer(password.trim());
+      if (data.ok && data.vault) {
+        setShowDatePopup(false);
+        setPassword('');
+        soundEngine.playCelebration();
+        onUnlock(data.vault);
+      } else if (data.reason === 'date_locked') {
+        const ms = Number(data.remainingMs || 0);
+        targetLocalEndRef.current = Date.now() + ms;
+        setRemainingMs(ms);
+      }
+    } finally {
+      setIsChecking(false);
+    }
+  };
+
+  const timeLeft = splitDuration(remainingMs);
   const timerBlocks = [
     { label: 'Days', value: timeLeft.days },
     { label: 'Hours', value: timeLeft.hours },
@@ -144,7 +176,6 @@ export default function LockScreen({ onUnlock }) {
 
   return (
     <div className="relative z-10 min-h-screen w-full bg-gradient-to-b from-[#FFF6F9] via-[#FDF2F8] to-[#F5EEFF] text-rose-950 flex flex-col items-center justify-center px-4 sm:px-6 py-12 text-center select-none overflow-hidden">
-      {/* Dreamy Pastel Ambient Glows */}
       <div className="pointer-events-none absolute -top-28 -left-24 w-96 h-96 rounded-full bg-pink-200/45 blur-3xl" />
       <div className="pointer-events-none absolute top-1/3 -right-24 w-96 h-96 rounded-full bg-purple-200/40 blur-3xl" />
       <div className="pointer-events-none absolute -bottom-24 left-1/4 w-80 h-80 rounded-full bg-amber-100/55 blur-3xl" />
@@ -156,7 +187,6 @@ export default function LockScreen({ onUnlock }) {
         transition={{ duration: 0.65 }}
         className="relative z-10 w-full max-w-md"
       >
-        {/* Cute Teddy Guarding the Gift */}
         <div className="relative flex justify-center mb-2">
           <TeddyBear variant="wishing" className="w-32 h-32 sm:w-36 sm:h-36 drop-shadow-md" />
           <motion.span
@@ -181,7 +211,6 @@ export default function LockScreen({ onUnlock }) {
           Enter the secret date password to unlock your magical birthday surprise!
         </p>
 
-        {/* Password Card */}
         <motion.form
           onSubmit={handleSubmit}
           animate={shake ? { x: [-8, 8, -6, 6, 0] } : { x: 0 }}
@@ -196,7 +225,6 @@ export default function LockScreen({ onUnlock }) {
             <span>Enter Secret Password 💗</span>
           </div>
 
-          {/* Hint Box */}
           <div className="mb-4 rounded-2xl bg-gradient-to-r from-amber-50 via-rose-50 to-purple-50 border border-amber-200/80 px-4 py-3 text-xs sm:text-sm text-rose-900 leading-relaxed">
             <span className="font-bold text-amber-700">💡 Hint:</span> Ham teeno kab
             mile the last time date{' '}
@@ -241,7 +269,7 @@ export default function LockScreen({ onUnlock }) {
 
           <motion.button
             type="submit"
-            disabled={isUnlocking}
+            disabled={isChecking || isUnlocking}
             whileHover={{ scale: 1.03 }}
             whileTap={{ scale: 0.97 }}
             className="btn-shimmer mt-5 w-full cursor-pointer rounded-full bg-gradient-to-r from-rose-500 via-pink-500 to-purple-500 py-3.5 text-white font-bold text-sm sm:text-base shadow-[0_12px_30px_-6px_rgba(244,63,94,0.5)] flex items-center justify-center gap-2 disabled:opacity-80"
@@ -250,6 +278,11 @@ export default function LockScreen({ onUnlock }) {
               <>
                 <Unlock className="w-4 h-4" />
                 <span>Opening Your Surprise... ✨</span>
+              </>
+            ) : isChecking ? (
+              <>
+                <Sparkles className="w-4 h-4 animate-spin" />
+                <span>Checking...</span>
               </>
             ) : (
               <>
@@ -262,7 +295,7 @@ export default function LockScreen({ onUnlock }) {
         </motion.form>
       </motion.div>
 
-      {/* STEP 2 POPUP: LOCKED TILL 2 JANUARY (Shows AFTER right password if before 2 Jan) */}
+      {/* STEP 2 POPUP: LOCKED TILL 2 JANUARY (Server-verified timer) */}
       <AnimatePresence>
         {showDatePopup && (
           <motion.div
@@ -280,7 +313,6 @@ export default function LockScreen({ onUnlock }) {
               onClick={(e) => e.stopPropagation()}
               className="relative w-full max-w-md rounded-3xl bg-gradient-to-b from-[#FFFDF9] via-[#FFF4F8] to-[#F8F0FF] p-6 sm:p-8 shadow-[0_30px_80px_-15px_rgba(190,24,93,0.38)] border-2 border-pink-200 text-center"
             >
-              {/* Close Button */}
               <button
                 type="button"
                 onClick={() => setShowDatePopup(false)}
@@ -290,11 +322,9 @@ export default function LockScreen({ onUnlock }) {
                 <X className="w-4 h-4" />
               </button>
 
-              {/* Corner decorations */}
               <span className="absolute -top-4 left-6 text-2xl">🎀</span>
               <span className="absolute -bottom-3 right-6 text-2xl">🌷</span>
 
-              {/* Success Password Pill */}
               <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200 px-3.5 py-1 text-xs font-bold text-emerald-700 mb-3">
                 <Sparkles className="w-3.5 h-3.5" />
                 <span>Password Sahi Hai! 🎉💖</span>
@@ -322,7 +352,6 @@ export default function LockScreen({ onUnlock }) {
                 as you enter the password!
               </p>
 
-              {/* Countdown Timer Box inside the Themed Popup */}
               <div className="mt-5 rounded-2xl bg-white/90 border border-pink-200/90 p-4 shadow-inner">
                 <div className="flex items-center justify-center gap-1.5 text-[11px] uppercase tracking-[0.18em] text-rose-500 font-bold mb-3">
                   <Clock className="w-3.5 h-3.5" />
@@ -357,17 +386,8 @@ export default function LockScreen({ onUnlock }) {
 
               <button
                 type="button"
-                onClick={() => {
-                  if (timeLeft.total <= 0) {
-                    const decrypted = decryptVault(ENCRYPTED_VAULT, password.trim());
-                    if (decrypted) {
-                      setShowDatePopup(false);
-                      onUnlock(decrypted);
-                      return;
-                    }
-                  }
-                  setShowDatePopup(false);
-                }}
+                onClick={handlePopupButton}
+                disabled={isChecking}
                 className="btn-shimmer mt-4 w-full cursor-pointer rounded-full bg-gradient-to-r from-rose-500 via-pink-500 to-amber-400 py-3 text-white font-bold text-sm shadow-md"
               >
                 {timeLeft.total <= 0

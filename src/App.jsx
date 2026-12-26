@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import TopBar from './components/TopBar';
 import FloatingDecor from './components/FloatingDecor';
-import LockScreen, { UNLOCK_AT_MS } from './components/LockScreen';
+import LockScreen from './components/LockScreen';
 import EnvelopeScreen from './components/EnvelopeScreen';
 import MagicalRoomScreen from './components/MagicalRoomScreen';
 import QuizScreen from './components/QuizScreen';
@@ -16,14 +16,13 @@ import { soundEngine } from './utils/soundEngine';
 const TOTAL_STEPS = 9;
 
 export default function App() {
-  // Vault stays null until decrypted with the secret password on/after 2 January!
+  // Vault is fetched strictly from server (/api/unlock) ONLY on/after 2 January with the right password!
   const [vaultData, setVaultData] = useState(null);
   const [screen, setScreen] = useState('envelope');
   const [lightsOn, setLightsOn] = useState(false);
   const [musicStarted, setMusicStarted] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
 
-  const isDateUnlocked = Date.now() >= UNLOCK_AT_MS;
   const isDarkRoom = Boolean(vaultData) && screen === 'room' && !lightsOn;
 
   const getStepIndex = () => {
@@ -66,14 +65,13 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  if (!vaultData || !isDateUnlocked) {
+  if (!vaultData) {
     return (
       <div className="relative min-h-screen w-full overflow-x-hidden bg-gradient-to-b from-[#FFF6F9] via-[#FDF2F8] to-[#F5EEFF]">
         <FloatingDecor />
         <LockScreen
-          onUnlock={(decrypted) => {
-            if (Date.now() < UNLOCK_AT_MS) return;
-            setVaultData(decrypted);
+          onUnlock={(serverVault) => {
+            setVaultData(serverVault);
             setScreen('envelope');
           }}
         />
