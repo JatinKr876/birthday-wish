@@ -118,6 +118,18 @@ export default function FinaleScreen({ onReplay }) {
         <RotateCcw className="w-4 h-4" />
         <span>Replay Your Surprise ↻</span>
       </motion.button>
+
+      {/* Small Happy New Year Note at the Bottom */}
+      <motion.p
+        initial={{ opacity: 0, y: 8 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ delay: 0.95, duration: 0.6 }}
+        className="mt-6 inline-flex items-center gap-1.5 rounded-full bg-white/70 backdrop-blur-xs border border-pink-200/80 px-4 py-1.5 text-xs sm:text-sm font-semibold text-rose-700/90 shadow-2xs"
+      >
+        <span>✨</span>
+        <span>Happy New Year 2027, Didi!</span>
+        <span>🎆</span>
+      </motion.p>
     </div>
   );
 }
